@@ -1,4 +1,3 @@
-
 package com.phone.launcher;
 
 import android.app.Activity;
@@ -7,10 +6,10 @@ import android.os.Handler;
 import android.content.Intent;
 import android.content.pm.PackageManager;
 import android.content.pm.ResolveInfo;
+import android.net.Uri;
 import android.graphics.Color;
 import android.graphics.Typeface;
 import android.graphics.drawable.GradientDrawable;
-import android.net.Uri;
 import android.view.Gravity;
 import android.view.View;
 import android.view.ViewGroup;
@@ -20,6 +19,8 @@ import android.widget.ImageView;
 import android.widget.LinearLayout;
 import android.widget.ScrollView;
 import android.widget.TextView;
+import android.text.Editable;
+import android.text.TextWatcher;
 
 import java.text.SimpleDateFormat;
 import java.util.ArrayList;
@@ -30,27 +31,34 @@ import java.util.Locale;
 
 public class MainActivity extends Activity {
 
-    private final int BG = Color.rgb(5, 10, 25);
-    private final int PANEL = Color.rgb(14, 25, 48);
-    private final int BLUE = Color.rgb(45, 145, 255);
+    private final int BG = Color.rgb(5, 9, 24);
+    private final int PANEL = Color.rgb(15, 25, 48);
+    private final int BLUE = Color.rgb(35, 145, 255);
     private final int WHITE = Color.WHITE;
-    private final int MUTED = Color.rgb(160, 180, 210);
+    private final int MUTED = Color.rgb(165, 180, 205);
 
-    private LinearLayout root;
     private GridLayout appGrid;
     private EditText searchBox;
     private TextView clockText;
     private TextView dateText;
 
+    private final ArrayList<AppInfo> allApps = new ArrayList<>();
     private final Handler handler = new Handler();
-    private final List<AppItem> allApps = new ArrayList<>();
 
-    private static class AppItem {
+    private final Runnable clockRunnable = new Runnable() {
+        @Override
+        public void run() {
+            updateClock();
+            handler.postDelayed(this, 1000);
+        }
+    };
+
+    private static class AppInfo {
         String name;
         String packageName;
         android.graphics.drawable.Drawable icon;
 
-        AppItem(String name, String packageName,
+        AppInfo(String name, String packageName,
                 android.graphics.drawable.Drawable icon) {
             this.name = name;
             this.packageName = packageName;
@@ -65,151 +73,98 @@ public class MainActivity extends Activity {
         getWindow().setStatusBarColor(BG);
         getWindow().setNavigationBarColor(BG);
 
-        createHome();
-        loadApps();
-        updateClock();
-
-        handler.postDelayed(clockRunnable, 1000);
+        buildHomeScreen();
+        loadInstalledApps();
+        handler.post(clockRunnable);
     }
 
-    private final Runnable clockRunnable = new Runnable() {
-        @Override
-        public void run() {
-            updateClock();
-            handler.postDelayed(this, 1000);
-        }
-    };
+    private void buildHomeScreen() {
 
-    private void createHome() {
-        root = new LinearLayout(this);
-        root.setOrientation(LinearLayout.VERTICAL);
-        root.setPadding(dp(20), dp(12), dp(20), dp(12));
-        root.setBackgroundColor(BG);
-
-        ScrollView scroll = new ScrollView(this);
-        scroll.setFillViewport(true);
+        ScrollView scrollView = new ScrollView(this);
+        scrollView.setFillViewport(true);
+        scrollView.setBackgroundColor(BG);
 
         LinearLayout content = new LinearLayout(this);
         content.setOrientation(LinearLayout.VERTICAL);
+        content.setPadding(dp(20), dp(25), dp(20), dp(25));
 
-        // Top bar
-        LinearLayout top = new LinearLayout(this);
-        top.setGravity(Gravity.CENTER_VERTICAL);
+        TextView brand = new TextView(this);
+        brand.setText("PHONE");
+        brand.setTextColor(BLUE);
+        brand.setTextSize(16);
+        brand.setTypeface(Typeface.DEFAULT, Typeface.BOLD);
+        content.addView(brand);
 
-        TextView brand = text("PHONE", 21, WHITE, true);
-        top.addView(brand, new LinearLayout.LayoutParams(
-                0, dp(45), 1));
+        TextView subtitle = new TextView(this);
+        subtitle.setText("LAUNCHER 5.0");
+        subtitle.setTextColor(MUTED);
+        subtitle.setTextSize(11);
+        content.addView(subtitle);
 
-        TextView version = text("5.0", 13, BLUE, true);
-        version.setGravity(Gravity.CENTER);
-        version.setPadding(dp(13), dp(7), dp(13), dp(7));
-        version.setBackground(round(PANEL, 30));
-        top.addView(version);
+        addSpace(content, 30);
 
-        content.addView(top);
-
-        space(content, 28);
-
-        // Clock
-        clockText = text("12:00", 55, WHITE, true);
-        clockText.setGravity(Gravity.CENTER);
+        clockText = new TextView(this);
+        clockText.setTextColor(WHITE);
+        clockText.setTextSize(54);
+        clockText.setTypeface(Typeface.create(
+                "sans-serif-light", Typeface.NORMAL));
         content.addView(clockText);
 
-        dateText = text("", 15, MUTED, false);
-        dateText.setGravity(Gravity.CENTER);
+        dateText = new TextView(this);
+        dateText.setTextColor(MUTED);
+        dateText.setTextSize(15);
         content.addView(dateText);
 
-        space(content, 25);
+        addSpace(content, 28);
 
-        // Search
         searchBox = new EditText(this);
         searchBox.setSingleLine(true);
         searchBox.setTextSize(15);
         searchBox.setTextColor(WHITE);
         searchBox.setHintTextColor(MUTED);
         searchBox.setHint("Search apps...");
-        searchBox.setPadding(dp(18), 0, dp(18), 0);
-        searchBox.setBackground(round(PANEL, 18));
+        searchBox.setPadding(dp(18), dp(12), dp(18), dp(12));
+        searchBox.setBackground(rounded(PANEL, 22));
 
         content.addView(searchBox,
                 new LinearLayout.LayoutParams(
                         ViewGroup.LayoutParams.MATCH_PARENT,
-                        dp(54)));
+                        dp(52)));
 
-        space(content, 25);
+        addSpace(content, 25);
 
-        // App section heading
-        LinearLayout heading = new LinearLayout(this);
-        heading.setGravity(Gravity.CENTER_VERTICAL);
+        TextView appsTitle = new TextView(this);
+        appsTitle.setText("All Apps");
+        appsTitle.setTextColor(WHITE);
+        appsTitle.setTextSize(20);
+        appsTitle.setTypeface(Typeface.DEFAULT, Typeface.BOLD);
+        content.addView(appsTitle);
 
-        TextView appsTitle = text("All Apps", 20, WHITE, true);
-        heading.addView(appsTitle, new LinearLayout.LayoutParams(
-                0, dp(40), 1));
+        addSpace(content, 15);
 
-        TextView appCount = text("PHONE 5.0", 11, BLUE, true);
-        heading.addView(appCount);
-
-        content.addView(heading);
-
-        space(content, 8);
-
-        // App grid
         appGrid = new GridLayout(this);
         appGrid.setColumnCount(4);
         appGrid.setAlignmentMode(GridLayout.ALIGN_BOUNDS);
         content.addView(appGrid);
 
-        space(content, 25);
+        addSpace(content, 25);
 
-        // Dock
-        TextView dockTitle = text("FAVORITES", 12, MUTED, true);
-        content.addView(dockTitle);
+        LinearLayout bottomPanel = new LinearLayout(this);
+        bottomPanel.setGravity(Gravity.CENTER);
+        bottomPanel.setPadding(dp(12), dp(15), dp(12), dp(15));
+        bottomPanel.setBackground(rounded(PANEL, 20));
 
-        space(content, 10);
+        TextView bottomText = new TextView(this);
+        bottomText.setText("PHONE Launcher 5.0");
+        bottomText.setTextColor(MUTED);
+        bottomText.setTextSize(11);
+        bottomPanel.addView(bottomText);
+        content.addView(bottomPanel);
 
-        LinearLayout dock = new LinearLayout(this);
-        dock.setGravity(Gravity.CENTER);
-        dock.setPadding(dp(8), dp(12), dp(8), dp(12));
-        dock.setBackground(round(PANEL, 22));
+        scrollView.addView(content);
+        setContentView(scrollView);
 
-        String[] dockNames = {"Phone", "Messages", "Chrome", "Camera"};
-        String[] dockPackages = {
-                "com.google.android.dialer",
-                "com.google.android.apps.messaging",
-                "com.android.chrome",
-                "com.android.camera2"
-        };
-
-        for (int i = 0; i < dockNames.length; i++) {
-            final String packageName = dockPackages[i];
-
-            TextView item = text(dockNames[i], 11, WHITE, true);
-            item.setGravity(Gravity.CENTER);
-
-            dock.addView(item, new LinearLayout.LayoutParams(
-                    0, dp(42), 1));
-
-            item.setOnClickListener(v -> launchApp(packageName));
-        }
-
-        content.addView(dock);
-
-        space(content, 20);
-
-        TextView footer = text(
-                "PHONE Launcher 5.0  •  Made for Android",
-                11, MUTED, false);
-        footer.setGravity(Gravity.CENTER);
-        content.addView(footer);
-
-        scroll.addView(content);
-
-        root.addView(scroll, new LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, 0, 1));
-
-        setContentView(root);
-
-        searchBox.addTextChangedListener(new android.text.TextWatcher() {
+        searchBox.addTextChangedListener(new TextWatcher() {
             @Override
             public void beforeTextChanged(
                     CharSequence s, int start, int count, int after) {
@@ -222,72 +177,76 @@ public class MainActivity extends Activity {
             }
 
             @Override
-            public void afterTextChanged(android.text.Editable s) {
+            public void afterTextChanged(Editable s) {
             }
         });
     }
 
-    private void loadApps() {
+    private void updateClock() {
+        if (clockText == null || dateText == null) return;
+
+        Date now = new Date();
+
+        SimpleDateFormat timeFormat =
+                new SimpleDateFormat("hh:mm", Locale.getDefault());
+
+        SimpleDateFormat dateFormat =
+                new SimpleDateFormat(
+                        "EEEE, dd MMMM yyyy", Locale.getDefault());
+
+        clockText.setText(timeFormat.format(now));
+        dateText.setText(dateFormat.format(now));
+    }
+
+    private void loadInstalledApps() {
+
         allApps.clear();
 
         Intent intent = new Intent(Intent.ACTION_MAIN);
         intent.addCategory(Intent.CATEGORY_LAUNCHER);
 
         PackageManager pm = getPackageManager();
-        List<ResolveInfo> results = pm.queryIntentActivities(intent, 0);
+
+        List<ResolveInfo> results =
+                pm.queryIntentActivities(intent, 0);
 
         for (ResolveInfo info : results) {
-            String packageName =
-                    info.activityInfo.packageName;
-
-            if (packageName.equals(getPackageName())) {
-                continue;
-            }
-
             String name = info.loadLabel(pm).toString();
+            String packageName = info.activityInfo.packageName;
 
-            allApps.add(new AppItem(
-                    name,
-                    packageName,
-                    info.loadIcon(pm)
-            ));
+            android.graphics.drawable.Drawable icon =
+                    info.loadIcon(pm);
+
+            allApps.add(new AppInfo(name, packageName, icon));
         }
 
-        Collections.sort(allApps,
-                (a, b) -> a.name.compareToIgnoreCase(b.name));
+        Collections.sort(allApps, (a, b) ->
+                a.name.compareToIgnoreCase(b.name));
 
         showApps("");
     }
 
     private void showApps(String query) {
+
         if (appGrid == null) return;
 
         appGrid.removeAllViews();
 
         String filter = query.toLowerCase(Locale.getDefault());
 
-        int count = 0;
+        for (AppInfo app : allApps) {
 
-        for (AppItem app : allApps) {
             if (!app.name.toLowerCase(Locale.getDefault())
                     .contains(filter)) {
                 continue;
             }
 
-            appGrid.addView(createAppView(app));
-
-            count++;
-        }
-
-        if (count == 0) {
-            TextView empty = text(
-                    "No apps found", 14, MUTED, false);
-            empty.setGravity(Gravity.CENTER);
-            appGrid.addView(empty);
+            appGrid.addView(createAppItem(app));
         }
     }
 
-    private View createAppView(AppItem app) {
+    private View createAppItem(AppInfo app) {
+
         LinearLayout item = new LinearLayout(this);
         item.setOrientation(LinearLayout.VERTICAL);
         item.setGravity(Gravity.CENTER);
@@ -297,107 +256,103 @@ public class MainActivity extends Activity {
         icon.setImageDrawable(app.icon);
         icon.setScaleType(ImageView.ScaleType.FIT_CENTER);
 
-        item.addView(icon, new LinearLayout.LayoutParams(
-                dp(48), dp(48)));
+        item.addView(icon,
+                new LinearLayout.LayoutParams(dp(50), dp(50)));
 
-        TextView name = text(app.name, 11, WHITE, false);
-        name.setGravity(Gravity.CENTER);
-        name.setMaxLines(2);
-        name.setEllipsize(
-                android.text.TextUtils.TruncateAt.END);
+        TextView label = new TextView(this);
+        label.setText(app.name);
+        label.setTextColor(WHITE);
+        label.setTextSize(11);
+        label.setGravity(Gravity.CENTER);
+        label.setMaxLines(2);
+        label.setPadding(0, dp(7), 0, 0);
 
-        LinearLayout.LayoutParams nameParams =
+        item.addView(label,
                 new LinearLayout.LayoutParams(
                         ViewGroup.LayoutParams.MATCH_PARENT,
-                        dp(34));
-        nameParams.topMargin = dp(6);
+                        dp(38)));
 
-        item.addView(name, nameParams);
+        item.setOnClickListener(v -> openApp(app.packageName));
+
+        item.setOnLongClickListener(v -> {
+            openAppInfo(app.packageName);
+            return true;
+        });
 
         GridLayout.LayoutParams params =
                 new GridLayout.LayoutParams();
 
         params.width = 0;
-        params.height = dp(100);
+        params.height = ViewGroup.LayoutParams.WRAP_CONTENT;
         params.columnSpec = GridLayout.spec(
                 GridLayout.UNDEFINED, 1f);
+        params.setMargins(dp(2), dp(2), dp(2), dp(2));
 
         item.setLayoutParams(params);
-
-        item.setOnClickListener(v ->
-                launchApp(app.packageName));
-
-        item.setOnLongClickListener(v -> {
-            try {
-                Intent infoIntent = new Intent(
-                        android.provider.Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
-                        Uri.parse("package:" + app.packageName));
-                startActivity(infoIntent);
-            } catch (Exception ignored) {
-            }
-            return true;
-        });
 
         return item;
     }
 
-    private void launchApp(String packageName) {
+    private void openApp(String packageName) {
         try {
-            Intent launch = getPackageManager()
-                    .getLaunchIntentForPackage(packageName);
+            Intent launchIntent =
+                    getPackageManager().getLaunchIntentForPackage(
+                            packageName);
 
-            if (launch != null) {
-                launch.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
-                startActivity(launch);
+            if (launchIntent != null) {
+                startActivity(launchIntent);
             }
-        } catch (Exception ignored) {
+        } catch (Exception e) {
+            e.printStackTrace();
         }
     }
 
-    private void updateClock() {
-        if (clockText == null || dateText == null) return;
+    private void openAppInfo(String packageName) {
+        try {
+            Intent intent = new Intent(
+                    android.provider.Settings.ACTION_APPLICATION_DETAILS_SETTINGS);
 
-        Date now = new Date();
-
-        clockText.setText(new SimpleDateFormat(
-                "hh:mm", Locale.getDefault()).format(now));
-
-        dateText.setText(new SimpleDateFormat(
-                "EEEE, dd MMMM",
-                Locale.getDefault()).format(now));
-    }
-
-    private TextView text(
-            String value, int size, int color, boolean bold) {
-
-        TextView view = new TextView(this);
-        view.setText(value);
-        view.setTextSize(size);
-        view.setTextColor(color);
-
-        if (bold) {
-            view.setTypeface(Typeface.DEFAULT, Typeface.BOLD);
+            intent.setData(Uri.parse("package:" + packageName));
+            startActivity(intent);
+        } catch (Exception e) {
+            e.printStackTrace();
         }
-
-        return view;
     }
 
-    private GradientDrawable round(int color, int radius) {
+    private GradientDrawable rounded(int color, int radius) {
         GradientDrawable drawable = new GradientDrawable();
         drawable.setColor(color);
         drawable.setCornerRadius(dp(radius));
         return drawable;
     }
 
-    private void space(LinearLayout layout, int height) {
-        View view = new View(this);
-        layout.addView(view, new LinearLayout.LayoutParams(
-                1, dp(height)));
+    private void addSpace(LinearLayout layout, int height) {
+        View space = new View(this);
+        layout.addView(space,
+                new LinearLayout.LayoutParams(1, dp(height)));
     }
 
-    private int dp(int value) {
-        return (int) (value *
-                getResources().getDisplayMetrics().density + 0.5f);
+    private int dp(float value) {
+        return (int) (value * getResources()
+                .getDisplayMetrics().density + 0.5f);
+    }
+
+    @Override
+    protected void onResume() {
+        super.onResume();
+
+        if (appGrid != null) {
+            loadInstalledApps();
+        }
+
+        handler.removeCallbacks(clockRunnable);
+        handler.post(clockRunnable);
+    }
+
+    @Override
+    protected void onPause() {
+        super.onPause();
+        handler.removeCallbacks(clockRunnable);
     }
 
     @Override
@@ -406,4 +361,3 @@ public class MainActivity extends Activity {
         super.onDestroy();
     }
 }
-
